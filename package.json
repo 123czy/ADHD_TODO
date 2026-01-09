@@ -13,6 +13,9 @@
     "db:push": "pnpm -F db push",
     "db:studio": "pnpm -F db studio",
     "dev": "turbo dev --parallel",
+    "accept": "bash tools/acceptance/accept.sh",
+    "test": "bash tools/acceptance/test.sh",
+    "verify": "bash tools/acceptance/verify.sh",
     "format": "turbo format --continue -- --cache --cache-location node_modules/.cache/.prettiercache",
     "format:fix": "turbo format --continue -- --write --cache --cache-location node_modules/.cache/.prettiercache",
     "lint": "turbo lint --continue -- --cache --cache-location node_modules/.cache/.eslintcache",
@@ -32,5 +35,10 @@
     "typescript": "^5.3.3"
   },
   "prettier": "@acme/prettier-config",
-  "pnpm": {}
+  "pnpm": {
+    "overrides": {
+      "@testing-library/react>react": "^19.0.0",
+      "@testing-library/react>react-dom": "^19.0.0"
+    }
+  }
 }

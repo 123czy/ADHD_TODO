@@ -13,6 +13,7 @@
     "start": "pnpm with-env nest start",
     "start:debug": "pnpm with-env nest start --debug --watch",
     "dev": "pnpm with-env nest start --watch",
+    "build:ts": "pnpm build:tsc",
     "build:tsc": "pnpm with-env tsc -p tsconfig.build.json",
     "build:tsup": "pnpm with-env tsup",
     "start:old": "pnpm with-env node dist/index.js",

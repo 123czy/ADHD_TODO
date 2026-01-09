@@ -45,3 +45,11 @@ yarn-error.log*
 
 # turbo
 .turbo
+
+
+# logs
+logs/
+
+.artifacts/
+
+.claude/

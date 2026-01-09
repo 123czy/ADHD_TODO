@@ -1,0 +1,7 @@
+{"todo_title":"[repo] 在根 package.json 增加 accept/test/verify 脚本，并创建 tools/acceptance 脚本入口","thread_id":"019ba11b-798a-7601-ac52-630b461cfb70"}
+{"todo_title":"[core] 定义 FocusChain/PolicyNode/UserConfig 的 Zod schema 与类型导出","thread_id":"019ba12e-d135-7870-9ac4-ab494c4bfd09"}
+{"todo_title":"[core] 实现本地存储适配层（LocalStorage/迁移/默认值）","thread_id":"019ba135-6351-7ac2-85b6-6d28aef497c8"}
+todo_title:[core] 实现本地存储适配层（LocalStorage/迁移/默认值）
+todo_title:[core][log] 建立 Focus Protocol 日志门面并绑定关键路径
+{"todo_title":"[app][ui] 实现 CTDP 战术终端完整流程并持久化耻辱柱","thread_id":"019ba1ae-65e2-7040-979c-60047d1c4781"}
+{"todo_title":"[app][ui] 实现 RSIP 战略地图（树/级联删除/每日限制）","thread_id":"019ba211-a82a-7d80-8c58-ee71d445399c"}
