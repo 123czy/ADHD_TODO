@@ -5,3 +5,34 @@ todo_title:[core] 实现本地存储适配层（LocalStorage/迁移/默认值）
 todo_title:[core][log] 建立 Focus Protocol 日志门面并绑定关键路径
 {"todo_title":"[app][ui] 实现 CTDP 战术终端完整流程并持久化耻辱柱","thread_id":"019ba1ae-65e2-7040-979c-60047d1c4781"}
 {"todo_title":"[app][ui] 实现 RSIP 战略地图（树/级联删除/每日限制）","thread_id":"019ba211-a82a-7d80-8c58-ee71d445399c"}
+todo_title:[test] 为 packages/validators 添加 schema 单元测试
+todo_title:[test] 为本地存储适配层添加单元测试
+todo_title:[test] 为本地存储适配层添加单元测试
+todo_title:[test]
+为
+packages/validators
+添加
+schema
+单元测试
+todo_title:[test]
+为本地存储适配层添加单元测试
+todo_title:[test]
+为状态层添加测试（FocusChain/PolicyTree）
+todo_title:[test]
+为
+CTDP
+页面添加
+UI
+Happy
+Path
+测试
+todo_title:[test]
+为
+RSIP
+页面添加
+UI
+测试
+todo_title:[test][log]
+增加日志验证与
+Gate
+联动

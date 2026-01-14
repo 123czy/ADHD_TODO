@@ -19,6 +19,7 @@
     "clean": "git clean -xdf .turbo node_modules",
     "format": "prettier --check . --ignore-path ../../.gitignore",
     "lint": "eslint .",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -43,13 +44,14 @@
     "@types/react": "^18.2.48",
     "eslint": "^8.56.0",
     "prettier": "^3.1.1",
-    "react": "18.2.0",
+    "react": "^19",
     "tailwindcss": "^3.4.0",
     "typescript": "^5.3.3",
+    "vitest": "^2.1.9",
     "zod": "^3.22.4"
   },
   "peerDependencies": {
-    "react": "18.2.0",
+    "react": "^19",
     "zod": "^3.22.4"
   },
   "eslintConfig": {

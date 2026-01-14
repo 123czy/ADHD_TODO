@@ -1,7 +1,7 @@
 /**
  * @file index.ts
  * @input zod schemas
- * @output Shared Zod schemas, defaults, and TypeScript types
+ * @output Shared Zod schemas, defaults, and TypeScript types for Focus Protocol (including timing preferences)
  * @pos Utility / Validation
  * @invariant Defaults never violate schema constraints
  */
@@ -40,6 +40,19 @@ export const createFocusChain = (
   });
 };
 
+export const FocusStatsSchema = z.object({
+  destroyed_policy_trees: z.number().int().nonnegative().default(0),
+});
+export type FocusStats = z.infer<typeof FocusStatsSchema>;
+
+export const createFocusStats = (
+  input: Partial<FocusStats> = {},
+): FocusStats => {
+  return FocusStatsSchema.parse({
+    destroyed_policy_trees: input.destroyed_policy_trees ?? 0,
+  });
+};
+
 const generatePolicyNodeId = (): string => {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
@@ -71,6 +84,8 @@ export const createPolicyNode = (
 export const UserConfigSchema = z.object({
   sacred_seat_text: z.string().default(""),
   signal_text: z.string().default(""),
+  buffer_window_minutes: z.number().int().min(1).max(240).default(15),
+  focus_planned_minutes: z.number().int().min(1).max(240).default(50),
 });
 export type UserConfig = z.infer<typeof UserConfigSchema>;
 
@@ -80,5 +95,7 @@ export const createUserConfig = (
   return UserConfigSchema.parse({
     sacred_seat_text: input.sacred_seat_text ?? "",
     signal_text: input.signal_text ?? "",
+    buffer_window_minutes: input.buffer_window_minutes,
+    focus_planned_minutes: input.focus_planned_minutes,
   });
 };

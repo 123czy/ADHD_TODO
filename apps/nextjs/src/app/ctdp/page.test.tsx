@@ -1,11 +1,11 @@
 /**
  * @file page.test.tsx
  * @input CTDP page, i18n provider, storage adapter, BroadcastChannel, Notification API, test utilities
- * @output UI tests for CTDP rituals, verdicts, shatter feedback, and cross-tab alerts
+ * @output UI tests for CTDP rituals, verdicts, timers, shatter feedback, and cross-tab alerts
  * @pos App / Nextjs Route
  * @invariant Tests rely on stable data-testid selectors
  */
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   I18nProvider,
@@ -15,8 +15,8 @@ import {
   setFocusChain,
   setUserConfig,
 } from "@acme/web";
+import { act } from "react";
 import { createUserConfig } from "@acme/validators";
-import { act } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "~/test-utils";
@@ -74,13 +74,27 @@ const seedFocusChain = (current: number, max: number) => {
   });
 };
 
-const runToCourt = async () => {
-  const user = userEvent.setup();
+const runToFocus = async (
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> => {
   await user.click(screen.getByTestId("ritual-seat-checkbox"));
   await user.click(screen.getByTestId("ritual-signal-checkbox"));
   await user.click(screen.getByTestId("ritual-confirm"));
   await user.click(screen.getByTestId("start-buffer"));
   await user.click(screen.getByTestId("start-focus"));
+};
+
+const runToFocusSync = (): void => {
+  fireEvent.click(screen.getByTestId("ritual-seat-checkbox"));
+  fireEvent.click(screen.getByTestId("ritual-signal-checkbox"));
+  fireEvent.click(screen.getByTestId("ritual-confirm"));
+  fireEvent.click(screen.getByTestId("start-buffer"));
+  fireEvent.click(screen.getByTestId("start-focus"));
+};
+
+const runToCourt = async () => {
+  const user = userEvent.setup();
+  await runToFocus(user);
   await user.click(await screen.findByTestId("open-court"));
   return user;
 };
@@ -147,8 +161,7 @@ describe("CTDP page", () => {
   it("shows shatter overlay after failure verdict", async () => {
     renderCtdp();
 
-    await waitFor(() => {
-      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    await act(async () => {
     });
 
     const user = await runToCourt();
@@ -213,9 +226,9 @@ describe("CTDP page", () => {
 
     renderCtdp();
 
-    await waitFor(() => {
-      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    await act(async () => {
     });
+    expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
 
     const user = await runToCourt();
     await user.click(screen.getByTestId("court-fail"));
@@ -251,9 +264,9 @@ describe("CTDP page", () => {
 
     renderCtdp();
 
-    await waitFor(() => {
-      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    await act(async () => {
     });
+    expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
 
     const user = await runToCourt();
     await user.click(screen.getByTestId("court-success"));
@@ -286,9 +299,9 @@ describe("CTDP page", () => {
 
     renderCtdp();
 
-    await waitFor(() => {
-      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    await act(async () => {
     });
+    expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
 
     const user = await runToCourt();
     await user.click(screen.getByTestId("court-success"));
@@ -325,25 +338,75 @@ describe("CTDP page", () => {
     setUserConfig(createUserConfig({ buffer_window_minutes: 1 }));
     renderCtdp();
 
-    await waitFor(() => {
-      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
-    });
-
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await user.click(screen.getByTestId("ritual-seat-checkbox"));
-    await user.click(screen.getByTestId("ritual-signal-checkbox"));
-    await user.click(screen.getByTestId("ritual-confirm"));
-    await user.click(screen.getByTestId("start-buffer"));
-
     await act(async () => {
+    });
+    expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("ritual-seat-checkbox"));
+    fireEvent.click(screen.getByTestId("ritual-signal-checkbox"));
+    fireEvent.click(screen.getByTestId("ritual-confirm"));
+    fireEvent.click(screen.getByTestId("start-buffer"));
+
+    act(() => {
       vi.advanceTimersByTime(60000);
     });
 
-    await waitFor(() => {
-      expect(postMessageSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "buffer_timeout" }),
-      );
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "buffer_timeout" }),
+    );
+
+    Object.defineProperty(window, "Notification", {
+      value: originalNotification,
+      writable: true,
     });
+  });
+
+  it("shows a focus countdown and broadcasts completion", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(window, "BroadcastChannel", {
+      value: MockBroadcastChannel,
+      writable: true,
+    });
+    const originalNotification = window.Notification;
+    const notifySpy = vi.fn();
+    class MockNotification {
+      static permission = "granted";
+      static requestPermission = vi.fn().mockResolvedValue("granted");
+      constructor() {
+        notifySpy();
+        return undefined;
+      }
+    }
+    Object.defineProperty(window, "Notification", {
+      value: MockNotification,
+      writable: true,
+    });
+
+    setUserConfig(createUserConfig({ focus_planned_minutes: 1 }));
+    renderCtdp();
+
+    await act(async () => {
+    });
+    expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+
+    runToFocusSync();
+
+    await act(async () => {
+    });
+    const countdown = screen.getByTestId("focus-countdown");
+    expect(countdown).toHaveTextContent("1:00");
+
+    act(() => {
+      vi.advanceTimersByTime(60000);
+    });
+
+    await act(async () => {
+    });
+
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "focus_timer_complete" }),
+    );
+    expect(notifySpy).toHaveBeenCalled();
 
     Object.defineProperty(window, "Notification", {
       value: originalNotification,

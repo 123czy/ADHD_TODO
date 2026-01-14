@@ -12,6 +12,7 @@
     "dev": "pnpm build --watch",
     "format": "prettier --check . --ignore-path ../../.gitignore",
     "lint": "eslint .",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -22,9 +23,11 @@
     "@acme/prettier-config": "workspace:^",
     "@acme/tsconfig": "workspace:^",
     "eslint": "^8.56.0",
+    "minimatch": "^10.1.1",
     "prettier": "^3.1.1",
     "tsup": "^8.0.1",
-    "typescript": "^5.3.3"
+    "typescript": "^5.3.3",
+    "vitest": "^2.1.9"
   },
   "eslintConfig": {
     "extends": [

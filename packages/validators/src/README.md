@@ -7,7 +7,8 @@
  */
 # validators/src
 
-Responsibility: implement shared Zod schemas and small construction helpers.
+Responsibility: implement shared Zod schemas and small construction helpers
+(FocusChain, FocusStats, PolicyNode, UserConfig with timing preferences).
 
 Boundaries:
 - No network, filesystem, or environment access.

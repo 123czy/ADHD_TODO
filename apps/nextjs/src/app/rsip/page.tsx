@@ -1,23 +1,65 @@
 /**
  * @file page.tsx
- * @input PolicyNode models, storage adapter, Focus Protocol logger, Next.js font loader
- * @output RSIP strategic map page with tree rendering and cascade deletion
+ * @input PolicyNode/FocusChain/FocusStats models, i18n hook, storage adapter, Focus Protocol logger, Next.js font loader, Framer Motion primitives
+ * @output RSIP strategic map page with locale switching, tree rendering, confirmation flow, cascade deletion, stats panel, and mobile-safe layout
  * @pos App / Nextjs Route
  * @invariant Storage access occurs after hydration; tree remains consistent
  */
 "use client";
 
 import { Newsreader, Saira_Stencil_One } from "next/font/google";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
-import { cn, getPolicyNodes, setPolicyNodes } from "@acme/web";
-import { type PolicyNode, createPolicyNode } from "@acme/validators";
+import {
+  cn,
+  getFocusChain,
+  getFocusStats,
+  getPolicyNodes,
+  setFocusStats,
+  setPolicyNodes,
+  useI18n,
+} from "@acme/web";
+import {
+  type FocusChain,
+  type FocusStats,
+  type PolicyNode,
+  createFocusChain,
+  createFocusStats,
+  createPolicyNode,
+} from "@acme/validators";
 import { createFocusProtocolLogger } from "@acme/logging";
+
+import { FocusStatsPanel } from "~/app/_components/focus-stats-panel";
+import {
+  AnimatePresence,
+  cardVariants,
+  containerVariants,
+  listItemVariants,
+  listVariants,
+  m,
+  pageVariants,
+  sectionVariants,
+  useReducedMotion,
+} from "~/app/_motion";
 
 type PolicyTreeNode = {
   node: PolicyNode;
   children: PolicyTreeNode[];
 };
+
+type StatusNote =
+  | { type: "missingFields" }
+  | { type: "dailyLimit" }
+  | { type: "anchored" }
+  | { type: "childQueued" }
+  | { type: "erased"; count: number };
 
 const DAILY_ROOT_LIMIT = 1;
 
@@ -31,22 +73,28 @@ const bodyFont = Newsreader({
   weight: ["300", "400", "500"],
 });
 
-const createEventId = (prefix: string): string => {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return `${prefix}_${crypto.randomUUID()}`;
-  }
-  return `${prefix}_${Date.now()}`;
-};
-
-const formatDate = (value: string): string => {
+const formatDate = (
+  value: string,
+  locale: string,
+  unknownLabel: string,
+): string => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return "Unknown";
+    return unknownLabel;
   }
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString(locale, {
     month: "short",
     day: "2-digit",
   });
+};
+
+const getAgeInDays = (value: string): number => {
+  const created = new Date(value);
+  if (Number.isNaN(created.getTime())) {
+    return 0;
+  }
+  const diffMs = Date.now() - created.getTime();
+  return Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
 };
 
 const isSameLocalDay = (left: string, right: Date): boolean => {
@@ -67,8 +115,9 @@ const buildTree = (nodes: PolicyNode[]): PolicyTreeNode[] => {
   });
 
   const sortByCreated = (items: PolicyNode[]) =>
-    [...items].sort((a, b) =>
-      new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+    [...items].sort(
+      (a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
     );
 
   const build = (parentId: string | null): PolicyTreeNode[] => {
@@ -117,12 +166,30 @@ const collectCascadeIds = (
 export default function RsipPage() {
   const [hydrated, setHydrated] = useState(false);
   const [reveal, setReveal] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const { locale, locales, localeLabels, setLocale, dictionary } = useI18n();
+  const rsipDictionary = dictionary.rsip;
+  const dateLocale = locale === "zh" ? "zh-CN" : "en-US";
+  const [focusChain, setFocusChainState] = useState<FocusChain>(() =>
+    createFocusChain(),
+  );
+  const [focusStats, setFocusStatsState] = useState<FocusStats>(() =>
+    createFocusStats(),
+  );
   const [nodes, setNodes] = useState<PolicyNode[]>([]);
   const [parentId, setParentId] = useState<string | null>(null);
   const [contentIf, setContentIf] = useState("");
   const [contentThen, setContentThen] = useState("");
-  const [statusNote, setStatusNote] = useState("");
+  const [statusNote, setStatusNote] = useState<StatusNote | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<PolicyNode | null>(null);
+  const [cascadeHighlightIds, setCascadeHighlightIds] = useState<string[]>([]);
+  const [destroyingIds, setDestroyingIds] = useState<string[]>([]);
   const dailyLimitLoggedRef = useRef(false);
+  const nodesRef = useRef<PolicyNode[]>([]);
+  const parentIdRef = useRef<string | null>(null);
+  const destructionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const logger = useMemo(
@@ -132,12 +199,43 @@ export default function RsipPage() {
 
   useEffect(() => {
     const storedNodes = getPolicyNodes();
+    const storedChain = getFocusChain();
+    const storedStats = getFocusStats();
     setNodes(storedNodes);
+    setFocusChainState(storedChain);
+    setFocusStatsState(storedStats);
     setHydrated(true);
     setReveal(true);
   }, []);
 
+  useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
+
+  useEffect(() => {
+    parentIdRef.current = parentId;
+  }, [parentId]);
+
+  useEffect(() => {
+    return () => {
+      if (destructionTimeoutRef.current !== null) {
+        clearTimeout(destructionTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const tree = useMemo(() => buildTree(nodes), [nodes]);
+  const cascadeHighlightSet = useMemo(
+    () => new Set(cascadeHighlightIds),
+    [cascadeHighlightIds],
+  );
+  const destroyingSet = useMemo(() => new Set(destroyingIds), [destroyingIds]);
+  const confirmCascadeIds = useMemo(() => {
+    if (!confirmTarget) {
+      return null;
+    }
+    return collectCascadeIds(confirmTarget.id, nodes);
+  }, [confirmTarget, nodes]);
   const createdTodayRoots = useMemo(() => {
     const now = new Date();
     return nodes.filter(
@@ -146,6 +244,25 @@ export default function RsipPage() {
   }, [nodes]);
   const dailyLimitReached = createdTodayRoots >= DAILY_ROOT_LIMIT;
   const addDisabled = dailyLimitReached && parentId === null;
+  const statusMessage = useMemo(() => {
+    if (!statusNote) {
+      return "";
+    }
+    switch (statusNote.type) {
+      case "missingFields":
+        return rsipDictionary.statusNotes.missingFields;
+      case "dailyLimit":
+        return rsipDictionary.statusNotes.dailyLimit;
+      case "anchored":
+        return rsipDictionary.statusNotes.anchored;
+      case "childQueued":
+        return rsipDictionary.statusNotes.childQueued;
+      case "erased":
+        return rsipDictionary.statusNotes.erased(statusNote.count);
+      default:
+        return "";
+    }
+  }, [rsipDictionary.statusNotes, statusNote]);
 
   useEffect(() => {
     if (!dailyLimitReached || dailyLimitLoggedRef.current) {
@@ -161,11 +278,14 @@ export default function RsipPage() {
     });
   }, [createdTodayRoots, dailyLimitReached, logger]);
 
-  const basePayload = () => ({
-    actorAddress: "local",
-    occurredAt: new Date().toISOString(),
-    source: "web" as const,
-  });
+  const basePayload = useCallback(
+    () => ({
+      actorAddress: "local",
+      occurredAt: new Date().toISOString(),
+      source: "web" as const,
+    }),
+    [],
+  );
 
   const persistNodes = (next: PolicyNode[]): void => {
     const normalized = setPolicyNodes(next);
@@ -176,11 +296,11 @@ export default function RsipPage() {
     const trimmedIf = contentIf.trim();
     const trimmedThen = contentThen.trim();
     if (!trimmedIf || !trimmedThen) {
-      setStatusNote("Both IF and THEN fields are required.");
+      setStatusNote({ type: "missingFields" });
       return;
     }
     if (addDisabled) {
-      setStatusNote("Daily root limit reached. Add a child instead.");
+      setStatusNote({ type: "dailyLimit" });
       return;
     }
 
@@ -200,39 +320,134 @@ export default function RsipPage() {
 
     setContentIf("");
     setContentThen("");
-    setStatusNote("Directive anchored to the map.");
+    setStatusNote({ type: "anchored" });
   };
 
-  const handleDeleteNode = (nodeId: string): void => {
-    const cascadeIds = collectCascadeIds(nodeId, nodes);
-    const targetNode = nodes.find((node) => node.id === nodeId);
-    const nextNodes = nodes.filter((node) => !cascadeIds.has(node.id));
-    persistNodes(nextNodes);
+  const incrementDestroyedTrees = useCallback(
+    (rootNodeId?: string) => {
+      setFocusStatsState((prev) => {
+        const next = createFocusStats({
+          ...prev,
+          destroyed_policy_trees: prev.destroyed_policy_trees + 1,
+        });
+        const normalized = setFocusStats(next);
+        logger.rsipDestroyedTreesUpdated({
+          ...basePayload(),
+          destroyedCount: normalized.destroyed_policy_trees,
+          previousCount: prev.destroyed_policy_trees,
+          rootNodeId,
+        });
+        return normalized;
+      });
+    },
+    [basePayload, logger],
+  );
 
-    logger.rsipNodeDeleted({
+  const startDestruction = useCallback(
+    (targetNode: PolicyNode, cascadeIds: Set<string>) => {
+      const cascadeList = Array.from(cascadeIds);
+      setCascadeHighlightIds(cascadeList);
+      setDestroyingIds(cascadeList);
+      logger.rsipNodeDestructionTriggered({
+        ...basePayload(),
+        rootNodeId: targetNode.id,
+        cascadeCount: cascadeList.length,
+        reducedMotion,
+      });
+
+      if (destructionTimeoutRef.current !== null) {
+        clearTimeout(destructionTimeoutRef.current);
+      }
+
+      const duration = reducedMotion ? 0 : 650;
+      destructionTimeoutRef.current = setTimeout(() => {
+        const currentNodes = nodesRef.current;
+        const nextNodes = currentNodes.filter(
+          (node) => !cascadeIds.has(node.id),
+        );
+        persistNodes(nextNodes);
+
+        logger.rsipNodeDeleted({
+          ...basePayload(),
+          nodeId: targetNode.id,
+          parentNodeId: targetNode.parent_id ?? undefined,
+          reason: "manual",
+        });
+        if (cascadeIds.size > 1) {
+          logger.rsipNodeCascadeDeleted({
+            ...basePayload(),
+            rootNodeId: targetNode.id,
+            deletedCount: cascadeIds.size,
+            reason: "cascade",
+          });
+        }
+
+        if (!targetNode.parent_id) {
+          incrementDestroyedTrees(targetNode.id);
+        }
+
+        const activeParentId = parentIdRef.current;
+        if (activeParentId && cascadeIds.has(activeParentId)) {
+          setParentId(null);
+        }
+        setStatusNote({ type: "erased", count: cascadeIds.size });
+        setCascadeHighlightIds([]);
+        setDestroyingIds([]);
+      }, duration);
+    },
+    [basePayload, incrementDestroyedTrees, logger, reducedMotion],
+  );
+
+  const handleRequestDelete = (nodeId: string): void => {
+    const targetNode = nodes.find((node) => node.id === nodeId);
+    if (!targetNode) {
+      return;
+    }
+    const cascadeIds = collectCascadeIds(nodeId, nodes);
+    logger.rsipDeleteConfirmOpened({
       ...basePayload(),
       nodeId,
-      parentNodeId: targetNode?.parent_id ?? undefined,
-      reason: "manual",
+      label: `${targetNode.content_if || "Untitled"} -> ${
+        targetNode.content_then || ""
+      }`,
+      cascadeCount: cascadeIds.size,
     });
-    if (cascadeIds.size > 1) {
-      logger.rsipNodeCascadeDeleted({
+    setConfirmTarget(targetNode);
+  };
+
+  const handleCancelDelete = (): void => {
+    if (confirmTarget) {
+      logger.rsipDeleteConfirmCancelled({
         ...basePayload(),
-        rootNodeId: nodeId,
-        deletedCount: cascadeIds.size,
-        reason: "cascade",
+        nodeId: confirmTarget.id,
+        label: `${confirmTarget.content_if || "Untitled"} -> ${
+          confirmTarget.content_then || ""
+        }`,
       });
     }
+    setConfirmTarget(null);
+  };
 
-    if (parentId && cascadeIds.has(parentId)) {
-      setParentId(null);
+  const handleConfirmDelete = (): void => {
+    if (!confirmTarget) {
+      return;
     }
-    setStatusNote(`Directive erased (${cascadeIds.size} nodes).`);
+    const cascadeIds = collectCascadeIds(confirmTarget.id, nodesRef.current);
+    logger.rsipDeleteConfirmConfirmed({
+      ...basePayload(),
+      nodeId: confirmTarget.id,
+      label: `${confirmTarget.content_if || "Untitled"} -> ${
+        confirmTarget.content_then || ""
+      }`,
+      cascadeCount: cascadeIds.size,
+    });
+    setConfirmTarget(null);
+    startDestruction(confirmTarget, cascadeIds);
   };
 
   const handleAddChild = (nodeId: string): void => {
     setParentId(nodeId);
-    setStatusNote("Child directive queued.");
+    setStatusNote({ type: "childQueued" });
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => {
         inputRef.current?.focus();
@@ -243,37 +458,58 @@ export default function RsipPage() {
   };
 
   const renderNode = (item: PolicyTreeNode, depth = 0): ReactNode => {
+    const isHighlighted = cascadeHighlightSet.has(item.node.id);
+    const isDestroying = destroyingSet.has(item.node.id);
+
     return (
       <li key={item.node.id} className="relative">
-        <div
+        <m.div
           data-testid={`rsip-node-${item.node.id}`}
+          data-cascade={isHighlighted ? "true" : "false"}
+          data-destruction={isDestroying ? "true" : "false"}
           className={cn(
-            "group relative rounded-2xl border border-emerald-300/20 bg-[#0f1a18]/80 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.45)]",
+            "group relative rounded-2xl border border-emerald-300/20 bg-[#0f1a18]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.45)] backdrop-blur-sm",
             depth > 0 && "ml-6",
+            isHighlighted &&
+              "border-rose-300/60 shadow-[0_0_30px_rgba(244,63,94,0.35)]",
           )}
+          animate={{
+            opacity: isDestroying ? 0 : 1,
+            scale: isDestroying ? 0.96 : 1,
+            filter: isDestroying && !reducedMotion ? "blur(6px)" : "blur(0px)",
+          }}
+          transition={{
+            duration: reducedMotion ? 0 : 0.6,
+            ease: [0.22, 1, 0.36, 1],
+          }}
         >
           {depth > 0 && (
             <span className="absolute -left-6 top-6 h-px w-6 bg-emerald-300/30" />
           )}
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.3em] text-emerald-200">
-                Policy Node
+            <div className="flex-1">
+              <p className="text-[11px] font-medium uppercase tracking-[0.3em] text-emerald-300">
+                {rsipDictionary.policyNodeLabel}
               </p>
               <p
                 className={cn(
                   displayFont.className,
-                  "mt-2 text-lg uppercase tracking-[0.2em] text-emerald-100",
+                  "mt-2 text-lg font-semibold uppercase tracking-[0.2em] text-white",
                 )}
               >
-                {item.node.content_if || "Untitled directive"}
+                {item.node.content_if || rsipDictionary.policyNodeUntitled}
               </p>
-              <p className="mt-1 text-sm text-emerald-200/80">
-                Then: {item.node.content_then || "Define the response"}
+              <p className="mt-1 text-sm font-medium text-emerald-100">
+                {rsipDictionary.thenPrefix}{" "}
+                {item.node.content_then || rsipDictionary.thenFallback}
               </p>
             </div>
             <div className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-[11px] uppercase tracking-[0.3em] text-emerald-100">
-              {formatDate(item.node.created_at)}
+              {formatDate(
+                item.node.created_at,
+                dateLocale,
+                rsipDictionary.unknownDate,
+              )}
             </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-2 text-xs uppercase tracking-[0.2em]">
@@ -281,26 +517,26 @@ export default function RsipPage() {
               type="button"
               data-testid={`rsip-add-child-${item.node.id}`}
               onClick={() => handleAddChild(item.node.id)}
-              className="rounded-full border border-emerald-300/40 px-4 py-2 text-emerald-100 transition hover:-translate-y-0.5 hover:bg-emerald-300/15"
+              className="rounded-full border border-emerald-300/40 bg-emerald-300/5 px-4 py-2 font-medium text-emerald-100 transition hover:-translate-y-0.5 hover:bg-emerald-300/15"
             >
-              Add child
+              {rsipDictionary.addChildLabel}
             </button>
             <button
               type="button"
               data-testid={`rsip-delete-${item.node.id}`}
-              onClick={() => handleDeleteNode(item.node.id)}
-              className="rounded-full border border-rose-300/40 px-4 py-2 text-rose-200 transition hover:-translate-y-0.5 hover:bg-rose-300/15"
+              onClick={() => handleRequestDelete(item.node.id)}
+              className="rounded-full border border-rose-300/40 bg-rose-300/5 px-4 py-2 font-medium text-rose-200 transition hover:-translate-y-0.5 hover:bg-rose-300/15"
             >
-              Dismantle
+              {rsipDictionary.dismantleLabel}
             </button>
           </div>
-        </div>
+        </m.div>
 
         {item.children.length > 0 && (
           <div className="relative mt-4 border-l border-emerald-300/20 pl-6">
-            <ul className="space-y-4">
+            <m.ul variants={listVariants} className="space-y-4">
               {item.children.map((child) => renderNode(child, depth + 1))}
-            </ul>
+            </m.ul>
           </div>
         )}
       </li>
@@ -308,33 +544,92 @@ export default function RsipPage() {
   };
 
   return (
-    <main
+    <m.main
       className={cn(
         bodyFont.className,
-        "relative min-h-screen overflow-hidden bg-[#0a0f0e] text-emerald-50",
+        "relative min-h-screen min-h-[100dvh] overflow-x-hidden bg-[#0a0f0e] text-emerald-50",
       )}
+      data-reduced-motion={reducedMotion ? "true" : "false"}
+      initial="hidden"
+      animate={reveal ? "show" : "hidden"}
     >
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.18),_transparent_55%)]" />
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_90%,_rgba(251,191,36,0.1),_transparent_60%)]" />
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,_rgba(255,255,255,0.04)_0%,_transparent_30%,_rgba(0,0,0,0.7)_100%)]" />
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(transparent_1px,_rgba(16,185,129,0.08)_1px)] [background-size:28px_28px]" />
+      <div className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.18),_transparent_55%)]" />
+      <div className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(circle_at_20%_90%,_rgba(251,191,36,0.1),_transparent_60%)]" />
+      <div className="pointer-events-none absolute inset-0 z-0 bg-[linear-gradient(120deg,_rgba(255,255,255,0.04)_0%,_transparent_30%,_rgba(0,0,0,0.7)_100%)]" />
+      <div className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(transparent_1px,_rgba(16,185,129,0.08)_1px)] [background-size:28px_28px]" />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-10 px-6 py-12 md:py-16">
-        <header
-          className={cn(
-            "flex flex-col gap-4 transition-all duration-700",
-            reveal ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0",
-          )}
-        >
+      <AnimatePresence>
+        {confirmTarget && (
+          <m.div
+            data-testid="rsip-delete-modal"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 px-6"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reducedMotion ? 0.1 : 0.25 }}
+          >
+            <m.div
+              className="w-full max-w-lg rounded-3xl border border-rose-300/30 bg-[#0b1311] p-6 text-emerald-50 shadow-[0_30px_60px_rgba(0,0,0,0.55)]"
+              initial={{ y: reducedMotion ? 0 : 20, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: reducedMotion ? 0 : 20, opacity: 0 }}
+              transition={{ duration: reducedMotion ? 0.1 : 0.3 }}
+            >
+              <p className="text-xs uppercase tracking-[0.3em] text-rose-200">
+                {rsipDictionary.modalTitle}
+              </p>
+              <h2
+                className={cn(
+                  displayFont.className,
+                  "mt-3 text-2xl text-rose-100",
+                )}
+              >
+                {rsipDictionary.modalConfirm(
+                  getAgeInDays(confirmTarget.created_at),
+                )}
+              </h2>
+              <p className="mt-3 text-sm text-emerald-200/80">
+                {confirmCascadeIds
+                  ? rsipDictionary.modalCascadeMultiple(confirmCascadeIds.size)
+                  : rsipDictionary.modalCascadeSingle}
+              </p>
+              <div className="mt-6 flex flex-wrap justify-end gap-3">
+                <button
+                  type="button"
+                  data-testid="rsip-delete-cancel"
+                  onClick={handleCancelDelete}
+                  className="rounded-full border border-emerald-300/30 px-5 py-2 text-xs uppercase tracking-[0.25em] text-emerald-100 transition hover:bg-emerald-300/10"
+                >
+                  {rsipDictionary.modalCancel}
+                </button>
+                <button
+                  type="button"
+                  data-testid="rsip-delete-confirm"
+                  onClick={handleConfirmDelete}
+                  className="rounded-full border border-rose-300/60 bg-rose-300/20 px-5 py-2 text-xs uppercase tracking-[0.25em] text-rose-100 transition hover:-translate-y-0.5 hover:bg-rose-300/30"
+                >
+                  {rsipDictionary.modalConfirmAction}
+                </button>
+              </div>
+            </m.div>
+          </m.div>
+        )}
+      </AnimatePresence>
+
+      <m.div
+        variants={pageVariants}
+        className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-10 px-6 py-12 md:py-16"
+      >
+        <m.header variants={sectionVariants} className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <span className="rounded-full border border-emerald-300/50 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.32em] text-emerald-200">
               RSIP
             </span>
             <span className="text-xs uppercase tracking-[0.4em] text-emerald-200/80">
-              Strategic Policy Map
+              {rsipDictionary.tagline}
             </span>
             <span className="ml-auto text-[11px] uppercase tracking-[0.2em] text-emerald-500">
-              {hydrated ? "Local sync active" : "Syncing local memory"}
+              {hydrated ? rsipDictionary.syncActive : rsipDictionary.syncing}
             </span>
           </div>
           <h1
@@ -343,16 +638,48 @@ export default function RsipPage() {
               "text-3xl font-semibold uppercase tracking-[0.28em] text-emerald-100 md:text-5xl",
             )}
           >
-            Recursive Strategic Intent Program
+            {rsipDictionary.title}
           </h1>
           <p className="max-w-2xl text-sm leading-relaxed text-emerald-200/80 md:text-base">
-            Anchor habits as a living doctrine. Each node is a sworn directive;
-            break a parent, and the entire lineage collapses.
+            {rsipDictionary.subtitle}
           </p>
-        </header>
+          <div className="grid gap-3 rounded-2xl border border-emerald-300/15 bg-[#0c1513]/80 p-4 shadow-2xl shadow-black/40 backdrop-blur md:max-w-md">
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-semibold uppercase tracking-[0.3em] text-emerald-300/80">
+                {rsipDictionary.languageLabel}
+              </span>
+              <span className="text-xs text-emerald-200/70">
+                {rsipDictionary.languageHint}
+              </span>
+            </div>
+            <select
+              className="w-full rounded-xl border border-emerald-300/30 bg-black/50 px-3 py-2 text-sm text-emerald-100 shadow-sm outline-none transition focus-visible:border-emerald-300/60 focus-visible:ring-2 focus-visible:ring-emerald-300/40"
+              data-testid="rsip-locale-select"
+              value={locale}
+              onChange={(event) => {
+                const nextLocale = event.target.value;
+                if (locales.includes(nextLocale as typeof locale)) {
+                  setLocale(nextLocale as typeof locale);
+                }
+              }}
+            >
+              {locales.map((option) => (
+                <option key={option} value={option}>
+                  {localeLabels[option]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </m.header>
 
-        <section className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
-          <div className="rounded-3xl border border-emerald-300/15 bg-[#0c1513]/80 p-6 shadow-2xl shadow-black/50 backdrop-blur">
+        <m.section
+          variants={containerVariants}
+          className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]"
+        >
+          <m.div
+            variants={cardVariants}
+            className="rounded-3xl border border-emerald-300/15 bg-[#0c1513]/80 p-6 shadow-2xl shadow-black/50 backdrop-blur"
+          >
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2
@@ -361,40 +688,44 @@ export default function RsipPage() {
                     "text-lg uppercase tracking-[0.22em] text-emerald-100",
                   )}
                 >
-                  Doctrine Tree
+                  {rsipDictionary.treeTitle}
                 </h2>
                 <p className="text-xs text-emerald-300/70">
-                  Nodes in play: {nodes.length}
+                  {rsipDictionary.nodesInPlay(nodes.length)}
                 </p>
               </div>
               <div className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-[10px] uppercase tracking-[0.28em] text-emerald-100">
-                {dailyLimitReached ? "Daily root limit" : "Map open"}
+                {dailyLimitReached
+                  ? rsipDictionary.mapStatusLimit
+                  : rsipDictionary.mapStatusOpen}
               </div>
             </div>
 
             <div
               data-testid="rsip-tree"
+              data-reduced-motion={reducedMotion ? "true" : "false"}
               className="mt-6 rounded-2xl border border-emerald-300/10 bg-black/40 p-5"
             >
-              {tree.length === 0 ?
-                (
-                  <div className="grid gap-3 text-center text-sm text-emerald-200/70">
-                    <p className={displayFont.className}>
-                      No directives yet.
-                    </p>
-                    <p>
-                      Draft your first policy on the right to establish the
-                      root.
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="space-y-4">{tree.map((node) => renderNode(node))}</ul>
-                )}
+              {tree.length === 0 ? (
+                <div className="grid gap-3 text-center text-sm text-emerald-200/70">
+                  <p className={displayFont.className}>
+                    {rsipDictionary.emptyTitle}
+                  </p>
+                  <p>{rsipDictionary.emptySubtitle}</p>
+                </div>
+              ) : (
+                <m.ul variants={listVariants} className="space-y-4">
+                  {tree.map((node) => renderNode(node))}
+                </m.ul>
+              )}
             </div>
-          </div>
+          </m.div>
 
-          <aside className="flex flex-col gap-6">
-            <div className="rounded-3xl border border-emerald-300/15 bg-[#0c1513]/80 p-6 shadow-2xl shadow-black/50 backdrop-blur">
+          <m.aside variants={containerVariants} className="flex flex-col gap-6">
+            <m.div
+              variants={cardVariants}
+              className="rounded-3xl border border-emerald-300/15 bg-[#0c1513]/80 p-6 shadow-2xl shadow-black/50 backdrop-blur"
+            >
               <div className="flex items-center justify-between">
                 <h3
                   className={cn(
@@ -402,51 +733,57 @@ export default function RsipPage() {
                     "text-base uppercase tracking-[0.25em] text-emerald-100",
                   )}
                 >
-                  New Directive
+                  {rsipDictionary.newDirectiveTitle}
                 </h3>
                 <span className="text-[11px] uppercase tracking-[0.3em] text-emerald-400">
-                  {parentId ? "Child" : "Root"}
+                  {parentId
+                    ? rsipDictionary.parentLabel.child
+                    : rsipDictionary.parentLabel.root}
                 </span>
               </div>
 
               <div className="mt-4 grid gap-4">
                 <label className="grid gap-2 text-xs uppercase tracking-[0.2em] text-emerald-300/80">
-                  If condition
+                  {rsipDictionary.ifLabel}
                   <input
                     ref={inputRef}
                     data-testid="rsip-input-if"
                     value={contentIf}
                     onChange={(event) => setContentIf(event.target.value)}
-                    placeholder="If I finish dinner..."
+                    placeholder={rsipDictionary.ifPlaceholder}
                     className="w-full rounded-xl border border-emerald-300/20 bg-black/50 px-3 py-2 text-sm text-emerald-100 outline-none ring-emerald-300/40 transition focus:border-emerald-300/60 focus:ring-2"
                   />
                 </label>
                 <label className="grid gap-2 text-xs uppercase tracking-[0.2em] text-emerald-300/80">
-                  Then action
+                  {rsipDictionary.thenLabel}
                   <input
                     data-testid="rsip-input-then"
                     value={contentThen}
                     onChange={(event) => setContentThen(event.target.value)}
-                    placeholder="Then I clean the desk."
+                    placeholder={rsipDictionary.thenPlaceholder}
                     className="w-full rounded-xl border border-emerald-300/20 bg-black/50 px-3 py-2 text-sm text-emerald-100 outline-none ring-emerald-300/40 transition focus:border-emerald-300/60 focus:ring-2"
                   />
                 </label>
                 <label className="grid gap-2 text-xs uppercase tracking-[0.2em] text-emerald-300/80">
-                  Parent directive
+                  {rsipDictionary.parentDirectiveLabel}
                   <select
                     data-testid="rsip-parent-select"
                     value={parentId ?? "root"}
                     onChange={(event) =>
                       setParentId(
-                        event.target.value === "root" ? null : event.target.value,
+                        event.target.value === "root"
+                          ? null
+                          : event.target.value,
                       )
                     }
                     className="w-full rounded-xl border border-emerald-300/20 bg-black/60 px-3 py-2 text-sm text-emerald-100 outline-none ring-emerald-300/40 transition focus:border-emerald-300/60 focus:ring-2"
                   >
-                    <option value="root">Root directive</option>
+                    <option value="root">
+                      {rsipDictionary.parentRootOption}
+                    </option>
                     {nodes.map((node) => (
                       <option key={node.id} value={node.id}>
-                        {node.content_if || "Untitled directive"}
+                        {node.content_if || rsipDictionary.policyNodeUntitled}
                       </option>
                     ))}
                   </select>
@@ -465,59 +802,67 @@ export default function RsipPage() {
                     : "bg-emerald-300 text-emerald-950 shadow-lg shadow-emerald-400/30 hover:-translate-y-0.5 hover:bg-emerald-200",
                 )}
               >
-                Anchor directive
+                {rsipDictionary.submitLabel}
               </button>
 
               <div className="mt-4 rounded-2xl border border-emerald-300/10 bg-black/40 p-4 text-xs text-emerald-200/80">
-                <p>
-                  Daily root limit: {DAILY_ROOT_LIMIT}. Root creation locks after
-                  first directive. Child directives remain available.
-                </p>
+                <p>{rsipDictionary.dailyLimitNote(DAILY_ROOT_LIMIT)}</p>
                 {dailyLimitReached && parentId === null && (
                   <p
                     data-testid="rsip-daily-limit"
                     className="mt-2 text-emerald-200"
                   >
-                    Daily root limit reached. Switch to a parent to add children.
+                    {rsipDictionary.dailyLimitReachedNote}
                   </p>
                 )}
               </div>
-            </div>
+            </m.div>
 
-            <div className="rounded-3xl border border-emerald-300/15 bg-[#0c1513]/80 p-6 shadow-2xl shadow-black/50 backdrop-blur">
+            <FocusStatsPanel
+              tone="emerald"
+              maxStreak={focusChain.max_streak}
+              destroyedTrees={focusStats.destroyed_policy_trees}
+            />
+
+            <m.div
+              variants={cardVariants}
+              className="rounded-3xl border border-emerald-300/15 bg-[#0c1513]/80 p-6 shadow-2xl shadow-black/50 backdrop-blur"
+            >
               <h3
                 className={cn(
                   displayFont.className,
                   "text-base uppercase tracking-[0.25em] text-emerald-100",
                 )}
               >
-                Situation Report
+                {rsipDictionary.situationTitle}
               </h3>
               <div className="mt-4 grid gap-3 text-sm text-emerald-200/80">
                 <div className="flex items-center justify-between">
-                  <span>Root directives today</span>
+                  <span>{rsipDictionary.situationRootToday}</span>
                   <span className="text-emerald-100">{createdTodayRoots}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span>Total directives</span>
+                  <span>{rsipDictionary.situationTotal}</span>
                   <span className="text-emerald-100">{nodes.length}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span>Active parent</span>
+                  <span>{rsipDictionary.situationActiveParent}</span>
                   <span className="text-emerald-100">
-                    {parentId ? "Child" : "Root"}
+                    {parentId
+                      ? rsipDictionary.activeParent.child
+                      : rsipDictionary.activeParent.root}
                   </span>
                 </div>
               </div>
               {statusNote && (
                 <div className="mt-4 rounded-2xl border border-emerald-300/10 bg-black/40 px-4 py-3 text-xs uppercase tracking-[0.2em] text-emerald-200/80">
-                  {statusNote}
+                  {statusMessage}
                 </div>
               )}
-            </div>
-          </aside>
-        </section>
-      </div>
-    </main>
+            </m.div>
+          </m.aside>
+        </m.section>
+      </m.div>
+    </m.main>
   );
 }

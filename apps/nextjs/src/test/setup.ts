@@ -77,6 +77,20 @@ Object.defineProperty(window, "localStorage", {
   writable: true,
 });
 
+Object.defineProperty(window, "matchMedia", {
+  value: (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }),
+  writable: true,
+});
+
 vi.mock("@acme/logging", () => ({
   createFocusProtocolLogger: () => ({
     ctdpRitualConfirmed: vi.fn(),
@@ -87,9 +101,17 @@ vi.mock("@acme/logging", () => ({
     ctdpCourtJudgementFailure: vi.fn(),
     ctdpCourtJudgementAmendment: vi.fn(),
     ctdpShamePillarAdded: vi.fn(),
+    ctdpShatterTriggered: vi.fn(),
+    ctdpShatterAudioPlayed: vi.fn(),
+    ctdpMaxStreakUpdated: vi.fn(),
     rsipNodeAdded: vi.fn(),
     rsipNodeDeleted: vi.fn(),
     rsipNodeCascadeDeleted: vi.fn(),
+    rsipNodeDestructionTriggered: vi.fn(),
+    rsipDeleteConfirmOpened: vi.fn(),
+    rsipDeleteConfirmCancelled: vi.fn(),
+    rsipDeleteConfirmConfirmed: vi.fn(),
+    rsipDestroyedTreesUpdated: vi.fn(),
     rsipDailyLimitTriggered: vi.fn(),
   }),
 }));

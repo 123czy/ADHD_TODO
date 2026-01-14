@@ -1,6 +1,6 @@
 /**
  * @file focusProtocol.ts
- * @input Logger, LoggerFactory, Focus Protocol payloads
+ * @input Logger, LoggerFactory, Focus Protocol payloads for rituals and stats
  * @output Focus Protocol logging facade and types
  * @pos Utility / Logging Facade
  * @invariant Event names and payload contracts stay stable for gates.
@@ -18,9 +18,17 @@ export const FocusProtocolEvent = {
   CtdpCourtJudgementFailure: "ctdp.court.judgement.failure",
   CtdpCourtJudgementAmendment: "ctdp.court.judgement.amendment",
   CtdpShamePillarAdded: "ctdp.shame_pillar.added",
+  CtdpShatterTriggered: "ctdp.shatter.triggered",
+  CtdpShatterAudioPlayed: "ctdp.shatter.audio_played",
+  CtdpMaxStreakUpdated: "ctdp.max_streak.updated",
   RsipNodeAdded: "rsip.node.added",
   RsipNodeDeleted: "rsip.node.deleted",
   RsipNodeCascadeDeleted: "rsip.node.cascade_deleted",
+  RsipNodeDestructionTriggered: "rsip.node.destruction.triggered",
+  RsipDeleteConfirmOpened: "rsip.delete.confirm.opened",
+  RsipDeleteConfirmCancelled: "rsip.delete.confirm.cancelled",
+  RsipDeleteConfirmConfirmed: "rsip.delete.confirm.confirmed",
+  RsipDestroyedTreesUpdated: "rsip.stats.destroyed_trees.updated",
   RsipDailyLimitTriggered: "rsip.daily_limit.triggered",
 } as const;
 
@@ -38,9 +46,17 @@ export const FocusProtocolEventLevel = {
   [FocusProtocolEvent.CtdpCourtJudgementFailure]: "warn",
   [FocusProtocolEvent.CtdpCourtJudgementAmendment]: "warn",
   [FocusProtocolEvent.CtdpShamePillarAdded]: "warn",
+  [FocusProtocolEvent.CtdpShatterTriggered]: "warn",
+  [FocusProtocolEvent.CtdpShatterAudioPlayed]: "info",
+  [FocusProtocolEvent.CtdpMaxStreakUpdated]: "info",
   [FocusProtocolEvent.RsipNodeAdded]: "info",
   [FocusProtocolEvent.RsipNodeDeleted]: "info",
   [FocusProtocolEvent.RsipNodeCascadeDeleted]: "warn",
+  [FocusProtocolEvent.RsipNodeDestructionTriggered]: "warn",
+  [FocusProtocolEvent.RsipDeleteConfirmOpened]: "info",
+  [FocusProtocolEvent.RsipDeleteConfirmCancelled]: "info",
+  [FocusProtocolEvent.RsipDeleteConfirmConfirmed]: "warn",
+  [FocusProtocolEvent.RsipDestroyedTreesUpdated]: "warn",
   [FocusProtocolEvent.RsipDailyLimitTriggered]: "warn",
 } as const satisfies Record<FocusProtocolEventName, FocusProtocolLogLevel>;
 
@@ -98,6 +114,22 @@ export type CtdpShamePillarAddedPayload = FocusProtocolPayloadBase & {
   reason?: string;
 };
 
+export type CtdpShatterTriggeredPayload = FocusProtocolPayloadBase & {
+  caseId?: string;
+  reason: "court" | "buffer_timeout";
+  reducedMotion: boolean;
+};
+
+export type CtdpShatterAudioPlayedPayload = FocusProtocolPayloadBase & {
+  caseId?: string;
+  gain?: number;
+};
+
+export type CtdpMaxStreakUpdatedPayload = FocusProtocolPayloadBase & {
+  currentMax: number;
+  previousMax?: number;
+};
+
 export type RsipNodeAddedPayload = FocusProtocolPayloadBase & {
   nodeId: string;
   parentNodeId?: string;
@@ -116,6 +148,24 @@ export type RsipNodeCascadeDeletedPayload = FocusProtocolPayloadBase & {
   reason?: string;
 };
 
+export type RsipNodeDestructionTriggeredPayload = FocusProtocolPayloadBase & {
+  rootNodeId: string;
+  cascadeCount: number;
+  reducedMotion: boolean;
+};
+
+export type RsipDeleteConfirmPayload = FocusProtocolPayloadBase & {
+  nodeId: string;
+  label?: string;
+  cascadeCount?: number;
+};
+
+export type RsipDestroyedTreesUpdatedPayload = FocusProtocolPayloadBase & {
+  destroyedCount: number;
+  previousCount?: number;
+  rootNodeId?: string;
+};
+
 export type RsipDailyLimitTriggeredPayload = FocusProtocolPayloadBase & {
   limit: number;
   attemptedCount: number;
@@ -130,9 +180,17 @@ export type FocusProtocolEventPayloadMap = {
   [FocusProtocolEvent.CtdpCourtJudgementFailure]: CtdpCourtJudgementFailurePayload;
   [FocusProtocolEvent.CtdpCourtJudgementAmendment]: CtdpCourtJudgementAmendmentPayload;
   [FocusProtocolEvent.CtdpShamePillarAdded]: CtdpShamePillarAddedPayload;
+  [FocusProtocolEvent.CtdpShatterTriggered]: CtdpShatterTriggeredPayload;
+  [FocusProtocolEvent.CtdpShatterAudioPlayed]: CtdpShatterAudioPlayedPayload;
+  [FocusProtocolEvent.CtdpMaxStreakUpdated]: CtdpMaxStreakUpdatedPayload;
   [FocusProtocolEvent.RsipNodeAdded]: RsipNodeAddedPayload;
   [FocusProtocolEvent.RsipNodeDeleted]: RsipNodeDeletedPayload;
   [FocusProtocolEvent.RsipNodeCascadeDeleted]: RsipNodeCascadeDeletedPayload;
+  [FocusProtocolEvent.RsipNodeDestructionTriggered]: RsipNodeDestructionTriggeredPayload;
+  [FocusProtocolEvent.RsipDeleteConfirmOpened]: RsipDeleteConfirmPayload;
+  [FocusProtocolEvent.RsipDeleteConfirmCancelled]: RsipDeleteConfirmPayload;
+  [FocusProtocolEvent.RsipDeleteConfirmConfirmed]: RsipDeleteConfirmPayload;
+  [FocusProtocolEvent.RsipDestroyedTreesUpdated]: RsipDestroyedTreesUpdatedPayload;
   [FocusProtocolEvent.RsipDailyLimitTriggered]: RsipDailyLimitTriggeredPayload;
 };
 
@@ -182,12 +240,36 @@ export type FocusProtocolLogger = {
   ctdpShamePillarAdded: FocusProtocolEventLogFn<
     typeof FocusProtocolEvent.CtdpShamePillarAdded
   >;
+  ctdpShatterTriggered: FocusProtocolEventLogFn<
+    typeof FocusProtocolEvent.CtdpShatterTriggered
+  >;
+  ctdpShatterAudioPlayed: FocusProtocolEventLogFn<
+    typeof FocusProtocolEvent.CtdpShatterAudioPlayed
+  >;
+  ctdpMaxStreakUpdated: FocusProtocolEventLogFn<
+    typeof FocusProtocolEvent.CtdpMaxStreakUpdated
+  >;
   rsipNodeAdded: FocusProtocolEventLogFn<typeof FocusProtocolEvent.RsipNodeAdded>;
   rsipNodeDeleted: FocusProtocolEventLogFn<
     typeof FocusProtocolEvent.RsipNodeDeleted
   >;
   rsipNodeCascadeDeleted: FocusProtocolEventLogFn<
     typeof FocusProtocolEvent.RsipNodeCascadeDeleted
+  >;
+  rsipNodeDestructionTriggered: FocusProtocolEventLogFn<
+    typeof FocusProtocolEvent.RsipNodeDestructionTriggered
+  >;
+  rsipDeleteConfirmOpened: FocusProtocolEventLogFn<
+    typeof FocusProtocolEvent.RsipDeleteConfirmOpened
+  >;
+  rsipDeleteConfirmCancelled: FocusProtocolEventLogFn<
+    typeof FocusProtocolEvent.RsipDeleteConfirmCancelled
+  >;
+  rsipDeleteConfirmConfirmed: FocusProtocolEventLogFn<
+    typeof FocusProtocolEvent.RsipDeleteConfirmConfirmed
+  >;
+  rsipDestroyedTreesUpdated: FocusProtocolEventLogFn<
+    typeof FocusProtocolEvent.RsipDestroyedTreesUpdated
   >;
   rsipDailyLimitTriggered: FocusProtocolEventLogFn<
     typeof FocusProtocolEvent.RsipDailyLimitTriggered
@@ -265,12 +347,44 @@ export const createFocusProtocolLogger = (
       ),
     ctdpShamePillarAdded: (payload, logOptions) =>
       logEvent(FocusProtocolEvent.CtdpShamePillarAdded, payload, logOptions),
+    ctdpShatterTriggered: (payload, logOptions) =>
+      logEvent(FocusProtocolEvent.CtdpShatterTriggered, payload, logOptions),
+    ctdpShatterAudioPlayed: (payload, logOptions) =>
+      logEvent(FocusProtocolEvent.CtdpShatterAudioPlayed, payload, logOptions),
+    ctdpMaxStreakUpdated: (payload, logOptions) =>
+      logEvent(FocusProtocolEvent.CtdpMaxStreakUpdated, payload, logOptions),
     rsipNodeAdded: (payload, logOptions) =>
       logEvent(FocusProtocolEvent.RsipNodeAdded, payload, logOptions),
     rsipNodeDeleted: (payload, logOptions) =>
       logEvent(FocusProtocolEvent.RsipNodeDeleted, payload, logOptions),
     rsipNodeCascadeDeleted: (payload, logOptions) =>
       logEvent(FocusProtocolEvent.RsipNodeCascadeDeleted, payload, logOptions),
+    rsipNodeDestructionTriggered: (payload, logOptions) =>
+      logEvent(
+        FocusProtocolEvent.RsipNodeDestructionTriggered,
+        payload,
+        logOptions,
+      ),
+    rsipDeleteConfirmOpened: (payload, logOptions) =>
+      logEvent(FocusProtocolEvent.RsipDeleteConfirmOpened, payload, logOptions),
+    rsipDeleteConfirmCancelled: (payload, logOptions) =>
+      logEvent(
+        FocusProtocolEvent.RsipDeleteConfirmCancelled,
+        payload,
+        logOptions,
+      ),
+    rsipDeleteConfirmConfirmed: (payload, logOptions) =>
+      logEvent(
+        FocusProtocolEvent.RsipDeleteConfirmConfirmed,
+        payload,
+        logOptions,
+      ),
+    rsipDestroyedTreesUpdated: (payload, logOptions) =>
+      logEvent(
+        FocusProtocolEvent.RsipDestroyedTreesUpdated,
+        payload,
+        logOptions,
+      ),
     rsipDailyLimitTriggered: (payload, logOptions) =>
       logEvent(
         FocusProtocolEvent.RsipDailyLimitTriggered,

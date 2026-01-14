@@ -13,3 +13,4 @@ Responsibilities:
 Boundaries:
 - No production code or runtime side effects.
 - Keep helpers deterministic and SSR-safe.
+- Tests rely on Vitest aliasing to keep a single React instance.

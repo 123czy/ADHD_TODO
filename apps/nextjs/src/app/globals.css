@@ -1,3 +1,10 @@
+/**
+ * @file globals.css
+ * @input Tailwind base/components/utilities layers
+ * @output Global theme tokens and cross-app mobile styles
+ * @pos App / Styles
+ * @invariant Base styles stay minimal and predictable
+ */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -46,5 +53,40 @@
     --border: 240 3.7% 15.9%;
     --input: 240 3.7% 15.9%;
     --ring: 240 4.9% 83.9%;
+  }
+
+  html,
+  body {
+    min-height: 100%;
+    width: 100%;
+    overflow-x: hidden;
+  }
+
+  body {
+    overscroll-behavior-x: none;
+  }
+
+  @supports (height: 100dvh) {
+    body {
+      min-height: 100dvh;
+    }
+  }
+
+  img,
+  video,
+  canvas {
+    max-width: 100%;
+  }
+
+  :where(button, [role="button"], a, input, select, textarea) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (pointer: coarse) {
+    :where(button, [role="button"], a, input, select, textarea) {
+      min-height: 44px;
+      min-width: 44px;
+      touch-action: manipulation;
+    }
   }
 }

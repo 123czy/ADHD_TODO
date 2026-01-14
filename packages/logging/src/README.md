@@ -10,6 +10,7 @@
 ## Responsibility
 
 - Implement logging utilities and domain-specific facades.
+- Maintain Focus Protocol event taxonomy for rituals, confirmations, animations, and stats.
 
 ## Boundaries
 

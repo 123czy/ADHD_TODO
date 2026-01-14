@@ -10,7 +10,7 @@
 ## Responsibility
 
 - Provide shared logging utilities and focused facades for domain events.
-- Expose a Focus Protocol logging facade for CTDP and RSIP workflows.
+- Expose a Focus Protocol logging facade for CTDP/RSIP workflows, including animation, confirmation, and stats events.
 
 ## Boundaries
 

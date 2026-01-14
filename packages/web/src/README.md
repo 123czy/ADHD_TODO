@@ -7,8 +7,8 @@
  */
 # web/src
 
-Responsibility: source modules for shared web UI primitives and browser
-utilities.
+Responsibility: source modules for shared web UI primitives, i18n helpers, and
+browser utilities.
 
 Boundaries:
 - No app-specific business logic or routing.

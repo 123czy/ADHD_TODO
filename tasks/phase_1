@@ -1,0 +1,12 @@
+{"todo_title":"[app][ui] 引入 Framer Motion 并建立动画基础配置（全局 motion 设置、可复用过渡）","thread_id":"manual"}
+{"todo_title":"[app][ui] 实现 CTDP 连胜清零“破碎”动画与音效（尊重 prefers-reduced-motion）","thread_id":"manual"}
+{"todo_title":"[app][ui] 实现 RSIP 节点被删“毁灭”动画与级联高亮（含子孙节点）","thread_id":"manual"}
+{"todo_title":"[app][ui] 增加 RSIP 删除前二次确认弹窗（“确定要摧毁 X 天的努力吗？”）","thread_id":"manual"}
+{"todo_title":"[app] 增加统计面板（历史最高连胜、已销毁国策树数量）","thread_id":"manual"}
+{"todo_title":"[log] 扩展日志事件覆盖动画/确认/统计关键路径","thread_id":"manual"}
+{"todo_title":"[test] CTDP 破碎动画与降级逻辑 UI 测试（覆盖 TODO#2）","thread_id":"manual"}
+{"todo_title":"[test] RSIP 毁灭动画与级联高亮 UI 测试（覆盖 TODO#3）","thread_id":"manual"}
+{"todo_title":"[test] RSIP 二次确认弹窗 UI 测试（覆盖 TODO#4）","thread_id":"manual"}
+{"todo_title":"[test] 统计面板数据更新测试（覆盖 TODO#5）","thread_id":"manual"}
+{"todo_title":"[test] 动画与音效在 prefers-reduced-motion 下的降级测试","thread_id":"manual"}
+{"todo_title":"[test][log] 验证动画/确认/统计日志覆盖（目标日志覆盖 100%）","thread_id":"manual"}

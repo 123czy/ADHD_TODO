@@ -1,13 +1,19 @@
 /**
  * @file local-storage.ts
- * @input LocalStorage access, validator helpers, legacy key migration
+ * @input LocalStorage access, validator helpers for Focus Protocol data, legacy key migration
  * @output Focus Protocol LocalStorage adapter functions
  * @pos Utility / Web Storage
  * @invariant Never touch window/localStorage during module evaluation
  */
-import type { FocusChain, PolicyNode, UserConfig } from "@acme/validators";
+import type {
+  FocusChain,
+  FocusStats,
+  PolicyNode,
+  UserConfig,
+} from "@acme/validators";
 import {
   createFocusChain,
+  createFocusStats,
   createPolicyNode,
   createUserConfig,
 } from "@acme/validators";
@@ -16,12 +22,14 @@ const STORAGE_VERSION = 1;
 
 const STORAGE_KEYS = {
   focusChain: "focus-protocol:focus-chain",
+  focusStats: "focus-protocol:focus-stats",
   policyNodes: "focus-protocol:policy-nodes",
   userConfig: "focus-protocol:user-config",
 } as const;
 
 const LEGACY_STORAGE_KEYS = {
   focusChain: "focus_protocol:focus_chain",
+  focusStats: "focus_protocol:focus_stats",
   policyNodes: "focus_protocol:policy_nodes",
   userConfig: "focus_protocol:user_config",
 } as const;
@@ -155,6 +163,13 @@ const normalizeFocusChain = (input: unknown): FocusChain => {
   return createFocusChain(input as Partial<FocusChain>);
 };
 
+const normalizeFocusStats = (input: unknown): FocusStats => {
+  if (!isRecord(input)) {
+    throw new Error("focus_stats_invalid");
+  }
+  return createFocusStats(input as Partial<FocusStats>);
+};
+
 const normalizeUserConfig = (input: unknown): UserConfig => {
   if (!isRecord(input)) {
     throw new Error("user_config_invalid");
@@ -191,6 +206,25 @@ export const setFocusChain = (value: Partial<FocusChain>): FocusChain => {
 
 export const clearFocusChain = (): void => {
   removeValue(STORAGE_KEYS.focusChain);
+};
+
+export const getFocusStats = (): FocusStats => {
+  return readValue(
+    STORAGE_KEYS.focusStats,
+    normalizeFocusStats,
+    () => createFocusStats(),
+    LEGACY_STORAGE_KEYS.focusStats,
+  );
+};
+
+export const setFocusStats = (value: Partial<FocusStats>): FocusStats => {
+  const normalized = createFocusStats(value);
+  writeValue(STORAGE_KEYS.focusStats, normalized);
+  return normalized;
+};
+
+export const clearFocusStats = (): void => {
+  removeValue(STORAGE_KEYS.focusStats);
 };
 
 export const getPolicyNodes = (): PolicyNode[] => {

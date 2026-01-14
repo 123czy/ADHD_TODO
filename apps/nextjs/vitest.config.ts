@@ -1,9 +1,9 @@
 /**
  * @file vitest.config.ts
- * @input Vite/Vitest config, React plugin
+ * @input Vite/Vitest config, React plugin, dependency inlining rules
  * @output Vitest configuration for Next.js app
  * @pos App / Testing
- * @invariant Tests run in jsdom with RTL setup
+ * @invariant Tests run in jsdom with a single React instance
  */
 import path from "path";
 
@@ -24,30 +24,71 @@ export default defineConfig({
           "@acme/validators",
           "@acme/logging",
           "@testing-library/react",
+          "@testing-library/user-event",
+          /^react$/,
+          /^react-dom$/,
+          /^react-dom\/client$/,
+          /^react-dom\/test-utils$/,
+          /^react\/jsx-runtime$/,
+          /^react\/jsx-dev-runtime$/,
         ],
+      },
+    },
+    deps: {
+      optimizer: {
+        web: {
+          include: [
+            "react",
+            "react-dom",
+            "react-dom/client",
+            "react-dom/test-utils",
+            "react/jsx-runtime",
+            "react/jsx-dev-runtime",
+            "@testing-library/react",
+            "@testing-library/user-event",
+          ],
+        },
       },
     },
   },
   resolve: {
     alias: [
+      // Align test runtime to a single React instance to avoid hook call errors.
       {
         find: /^react$/,
-        replacement: path.resolve(__dirname, "./node_modules/react"),
+        replacement: path.resolve(__dirname, "../../node_modules/react"),
       },
       {
         find: /^react-dom$/,
-        replacement: path.resolve(__dirname, "./node_modules/react-dom"),
+        replacement: path.resolve(__dirname, "../../node_modules/react-dom"),
       },
       {
         find: /^react\/jsx-runtime$/,
         replacement: path.resolve(
           __dirname,
-          "./node_modules/react/jsx-runtime",
+          "../../node_modules/react/jsx-runtime",
         ),
       },
       {
         find: /^react-dom\/client$/,
-        replacement: path.resolve(__dirname, "./node_modules/react-dom/client"),
+        replacement: path.resolve(
+          __dirname,
+          "../../node_modules/react-dom/client",
+        ),
+      },
+      {
+        find: /^react-dom\/test-utils$/,
+        replacement: path.resolve(
+          __dirname,
+          "../../node_modules/react-dom/test-utils",
+        ),
+      },
+      {
+        find: /^react\/jsx-dev-runtime$/,
+        replacement: path.resolve(
+          __dirname,
+          "../../node_modules/react/jsx-dev-runtime",
+        ),
       },
       {
         find: "~",
@@ -57,7 +98,14 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   optimizeDeps: {
-    include: ["react", "react-dom", "@testing-library/react"],
+    include: [
+      "react",
+      "react-dom",
+      "react-dom/test-utils",
+      "react/jsx-runtime",
+      "react/jsx-dev-runtime",
+      "@testing-library/react",
+    ],
     force: true,
   },
 });

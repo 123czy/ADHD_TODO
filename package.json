@@ -26,11 +26,14 @@
     "version:packages": "changeset version"
   },
   "devDependencies": {
+    "@acme/prettier-config": "workspace:^",
     "@changesets/changelog-github": "^0.5.0",
     "@changesets/cli": "^2.27.1",
-    "@acme/prettier-config": "workspace:^",
     "@turbo/gen": "1.12.2",
+    "@types/minimatch": "^6.0.0",
     "prettier": "^3.1.1",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
     "turbo": "1.12.3",
     "typescript": "^5.3.3"
   },
@@ -38,7 +41,9 @@
   "pnpm": {
     "overrides": {
       "@testing-library/react>react": "^19.0.0",
-      "@testing-library/react>react-dom": "^19.0.0"
+      "@testing-library/react>react-dom": "^19.0.0",
+      "react": "19.2.3",
+      "react-dom": "19.2.3"
     }
   }
 }

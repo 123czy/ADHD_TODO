@@ -6,3 +6,4 @@ cd "$repo_root"
 
 bash tools/acceptance/accept.sh
 bash tools/acceptance/test.sh
+pnpm -F nextjs test
