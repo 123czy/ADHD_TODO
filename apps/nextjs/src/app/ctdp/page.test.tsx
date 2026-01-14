@@ -1,18 +1,69 @@
 /**
  * @file page.test.tsx
- * @input CTDP page, storage adapter, test utilities
- * @output UI tests for CTDP rituals and verdicts
+ * @input CTDP page, i18n provider, storage adapter, BroadcastChannel, Notification API, test utilities
+ * @output UI tests for CTDP rituals, verdicts, shatter feedback, and cross-tab alerts
  * @pos App / Nextjs Route
  * @invariant Tests rely on stable data-testid selectors
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { clearFocusChain, clearUserConfig, setFocusChain } from "@acme/web";
-import { beforeEach, describe, expect, it } from "vitest";
+import {
+  I18nProvider,
+  clearFocusChain,
+  clearFocusStats,
+  clearUserConfig,
+  setFocusChain,
+  setUserConfig,
+} from "@acme/web";
+import { createUserConfig } from "@acme/validators";
+import { act } from "react-dom/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "~/test-utils";
 
 import CtdpPage from "./page";
+
+const postMessageSpy = vi.fn();
+class MockBroadcastChannel {
+  static instances: MockBroadcastChannel[] = [];
+  name: string;
+  listeners = new Set<(event: MessageEvent) => void>();
+  constructor(name: string) {
+    this.name = name;
+    MockBroadcastChannel.instances.push(this);
+  }
+  postMessage(data: unknown) {
+    postMessageSpy(data);
+    MockBroadcastChannel.instances.forEach((instance) => {
+      if (instance.name !== this.name) {
+        return;
+      }
+      instance.listeners.forEach((handler) => {
+        handler({ data } as MessageEvent);
+      });
+    });
+  }
+  addEventListener(_type: "message", handler: (event: MessageEvent) => void) {
+    this.listeners.add(handler);
+  }
+  removeEventListener(
+    _type: "message",
+    handler: (event: MessageEvent) => void,
+  ) {
+    this.listeners.delete(handler);
+  }
+  close() {
+    this.listeners.clear();
+  }
+}
+
+const renderCtdp = () => {
+  return renderWithProviders(
+    <I18nProvider initialLocale="en">
+      <CtdpPage />
+    </I18nProvider>,
+  );
+};
 
 const seedFocusChain = (current: number, max: number) => {
   setFocusChain({
@@ -35,14 +86,26 @@ const runToCourt = async () => {
 };
 
 describe("CTDP page", () => {
+  const originalBroadcastChannel = window.BroadcastChannel;
+
   beforeEach(() => {
     clearFocusChain();
+    clearFocusStats();
     clearUserConfig();
+    postMessageSpy.mockClear();
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, "BroadcastChannel", {
+      value: originalBroadcastChannel,
+      writable: true,
+    });
+    vi.useRealTimers();
   });
 
   it("records amendments inside the shame pillar", async () => {
     seedFocusChain(2, 5);
-    renderWithProviders(<CtdpPage />);
+    renderCtdp();
 
     // Wait for component to fully hydrate and render
     await waitFor(
@@ -65,7 +128,7 @@ describe("CTDP page", () => {
 
   it("resets current streak on failure verdict", async () => {
     seedFocusChain(4, 7);
-    renderWithProviders(<CtdpPage />);
+    renderCtdp();
 
     // Wait for component to fully hydrate and render
     await waitFor(
@@ -79,5 +142,212 @@ describe("CTDP page", () => {
     await user.click(screen.getByTestId("court-fail"));
 
     expect(await screen.findByTestId("current-streak")).toHaveTextContent("0");
+  });
+
+  it("shows shatter overlay after failure verdict", async () => {
+    renderCtdp();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    });
+
+    const user = await runToCourt();
+    await user.click(screen.getByTestId("court-fail"));
+
+    const overlay = screen.getByTestId("ctdp-shatter-overlay");
+    expect(overlay).toHaveAttribute("data-reduced-motion", "false");
+  });
+
+  it("disables shatter audio when reduced motion is requested", async () => {
+    const originalMatchMedia = window.matchMedia;
+    const originalAudioContext = window.AudioContext;
+    Object.defineProperty(window, "matchMedia", {
+      value: (query: string) => ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+      writable: true,
+    });
+
+    const audioSpy = vi.fn();
+    class MockAudioContext {
+      currentTime = 0;
+      destination = {};
+      constructor() {
+        audioSpy();
+      }
+      createOscillator() {
+        return {
+          type: "triangle",
+          frequency: {
+            setValueAtTime: vi.fn(),
+            exponentialRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+          onended: null as null | (() => void),
+        };
+      }
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime: vi.fn(),
+            exponentialRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+        };
+      }
+      close = vi.fn();
+    }
+    Object.defineProperty(window, "AudioContext", {
+      value: MockAudioContext,
+      writable: true,
+    });
+
+    renderCtdp();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    });
+
+    const user = await runToCourt();
+    await user.click(screen.getByTestId("court-fail"));
+
+    const overlay = screen.getByTestId("ctdp-shatter-overlay");
+    expect(overlay).toHaveAttribute("data-reduced-motion", "true");
+    expect(audioSpy).not.toHaveBeenCalled();
+
+    Object.defineProperty(window, "matchMedia", {
+      value: originalMatchMedia,
+      writable: true,
+    });
+    Object.defineProperty(window, "AudioContext", {
+      value: originalAudioContext,
+      writable: true,
+    });
+  });
+
+  it("dispatches a browser notification on focus success", async () => {
+    const originalNotification = window.Notification;
+    const notifySpy = vi.fn();
+    class MockNotification {
+      static permission = "granted";
+      static requestPermission = vi.fn().mockResolvedValue("granted");
+      constructor(title: string, options?: NotificationOptions) {
+        notifySpy({ title, options });
+      }
+    }
+    Object.defineProperty(window, "Notification", {
+      value: MockNotification,
+      writable: true,
+    });
+
+    renderCtdp();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    });
+
+    const user = await runToCourt();
+    await user.click(screen.getByTestId("court-success"));
+
+    expect(notifySpy).toHaveBeenCalled();
+
+    Object.defineProperty(window, "Notification", {
+      value: originalNotification,
+      writable: true,
+    });
+  });
+
+  it("broadcasts a focus completion alert", async () => {
+    Object.defineProperty(window, "BroadcastChannel", {
+      value: MockBroadcastChannel,
+      writable: true,
+    });
+    const originalNotification = window.Notification;
+    class MockNotification {
+      static permission = "granted";
+      static requestPermission = vi.fn().mockResolvedValue("granted");
+      constructor() {
+        return undefined;
+      }
+    }
+    Object.defineProperty(window, "Notification", {
+      value: MockNotification,
+      writable: true,
+    });
+
+    renderCtdp();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    });
+
+    const user = await runToCourt();
+    await user.click(screen.getByTestId("court-success"));
+
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "focus_complete" }),
+    );
+
+    Object.defineProperty(window, "Notification", {
+      value: originalNotification,
+      writable: true,
+    });
+  });
+
+  it("broadcasts a buffer timeout alert", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(window, "BroadcastChannel", {
+      value: MockBroadcastChannel,
+      writable: true,
+    });
+    const originalNotification = window.Notification;
+    class MockNotification {
+      static permission = "granted";
+      static requestPermission = vi.fn().mockResolvedValue("granted");
+      constructor() {
+        return undefined;
+      }
+    }
+    Object.defineProperty(window, "Notification", {
+      value: MockNotification,
+      writable: true,
+    });
+
+    setUserConfig(createUserConfig({ buffer_window_minutes: 1 }));
+    renderCtdp();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Local sync active/i)).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(screen.getByTestId("ritual-seat-checkbox"));
+    await user.click(screen.getByTestId("ritual-signal-checkbox"));
+    await user.click(screen.getByTestId("ritual-confirm"));
+    await user.click(screen.getByTestId("start-buffer"));
+
+    await act(async () => {
+      vi.advanceTimersByTime(60000);
+    });
+
+    await waitFor(() => {
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "buffer_timeout" }),
+      );
+    });
+
+    Object.defineProperty(window, "Notification", {
+      value: originalNotification,
+      writable: true,
+    });
   });
 });
